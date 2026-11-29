@@ -82,19 +82,21 @@ release does — so:
    merge it, and create the annotated tag:
 
    ```sh
-   git tag -a v0.1.0 -m "blackview-autostart 0.1.0"
-   git push origin v0.1.0
+   git tag -a v0.1.1 -m "blackview-autostart 0.1.1"
+   git push origin v0.1.1
    ```
 
-2. Dispatch **publish** with `mode: stage` and `tag: v0.1.0` (or dispatch from
+2. Dispatch **publish** with `mode: stage` and `tag: v0.1.1` (or dispatch from
    the tag itself). It uploads a `USER_MANAGED` deployment and prints its id in
    the job summary. Nothing is published yet.
 3. Check the deployment in the portal. When it reads `VALIDATED`, dispatch
    **publish** with `mode: publish` and the same tag. The upload step finds the
    existing deployment, releases it, and waits for `PUBLISHED` (bounded at
    1800 s; Central's own sync is most of it).
-4. Create and publish the GitHub release for `v0.1.0`. The workflow runs again,
-   finds the version already published, and does nothing.
+4. Create and publish the GitHub release for `v0.1.1`. The publish workflow runs
+   again, finds the version already published, and does nothing. The
+   `release-cli` workflow attaches `cli/autostart-allow.sh` and its `.sha256` to
+   that release.
 
 If the first stage looks wrong, delete the deployment in the portal and upload a
 new one under the same tag. Nothing was permanent until the release step.
@@ -102,7 +104,10 @@ new one under the same tag. Nothing was permanent until the release step.
 ### Later releases
 
 Publishing a GitHub release is enough: the workflow builds, uploads, releases
-and waits. The tag, the release title and `projectVersion` are the same version.
+and waits. The tag, the release title and `projectVersion` are the same version,
+and every artifact in the bundle carries that one version. The same release
+event also attaches the CLI through `release-cli.yml`; it never writes to Maven
+Central and never touches an earlier release.
 
 ### When a run fails
 
@@ -121,11 +126,12 @@ Re-run the same tag; the version is not spent until the deployment is
 
 ## Immutable versions
 
-Central never replaces or deletes a published version: `0.1.0` is this content
-forever. Do not move or reuse a tag after its deployment is `PUBLISHED`, and do
-not try to re-upload a changed artifact under the same version. The workflow
-enforces a bare `X.Y.Z` because a suffix such as `-rc1`, `-SNAPSHOT` or a fourth
-component would be refused or would publish something the catalog never names.
+Central never replaces or deletes a published version: `0.1.0` and `0.1.1` are
+this content forever. Do not move or reuse a tag after its deployment is
+`PUBLISHED`, and do not try to re-upload a changed artifact under the same
+version. The workflow enforces a bare `X.Y.Z` because a suffix such as `-rc1`,
+`-SNAPSHOT` or a fourth component would be refused or would publish something
+the catalog never names.
 
 `0.0.0-test` and similar versions can be signed and bundled locally, but
 `publish.sh --upload` refuses them: an upload version is a release version.
@@ -144,8 +150,8 @@ exact file set, every signature and every checksum. The same command runs in
 would receive. A local bundle without Gradle:
 
 ```sh
-ARTIFACT_DIR=lib/build/m2repo/io/github/mbanucu/blackview-autostart/0.1.0 \
-  VERSION=0.1.0 bash publish.sh
+ARTIFACT_DIR=lib/build/m2repo/io/github/mbanucu/blackview-autostart/0.1.1 \
+  VERSION=0.1.1 bash publish.sh
 ```
 
 ## Consumers
@@ -153,11 +159,12 @@ ARTIFACT_DIR=lib/build/m2repo/io/github/mbanucu/blackview-autostart/0.1.0 \
 `MBanucu/wireless-adb-keeper`
 [#94](https://github.com/MBanucu/wireless-adb-keeper/issues/94) and
 [#113](https://github.com/MBanucu/wireless-adb-keeper/issues/113) take this
-library as a dependency. After a release they can pin the coordinate instead of
-a local build:
+library as a dependency. Pin `0.1.1` for ID-scoped matching: it pairs
+`autoboot_item_title` with `autoboot_item_switch` and keeps the label/overlap
+walk only as the fallback. `0.1.0` has the fallback alone.
 
 ```kotlin
 dependencies {
-    implementation("io.github.mbanucu:blackview-autostart:0.1.0")
+    implementation("io.github.mbanucu:blackview-autostart:0.1.1")
 }
 ```

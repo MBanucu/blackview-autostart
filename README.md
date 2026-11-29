@@ -56,6 +56,14 @@ The calls return `false` instead of queueing work when the phone is not DokeOS
 or the service is not enabled. Nothing in the library enables the service, and
 nothing writes the vendor allowlist.
 
+The screen walk resolves a row by the ROM's stable view IDs first: the title
+node `com.blackview.systemmanager:id/autoboot_item_title` is paired with the
+switch `com.blackview.systemmanager:id/autoboot_item_switch` in that same row.
+When a build exposes no such IDs, the walk falls back to the older pairing by
+label and vertical bounds overlap, so a caller still only supplies the label.
+The ID path never borrows a switch from a neighbouring row, and a row with no
+switch is reported as `no switch`.
+
 ## CLI
 
 ```sh
@@ -70,12 +78,16 @@ Exit codes: `0` allowed/already/check found it; `1` not found or still off;
 `2` usage; `3` the list could not be read (locked phone, or not the ROM this
 expects). The phone must be unlocked.
 
+A published GitHub release also carries `cli/autostart-allow.sh` and its
+`.sha256`, so the adb route is available from the tag as well as the source
+tree.
+
 ## Build
 
 ```sh
 export ANDROID_HOME="$HOME/android-sdk"
 ./gradlew :lib:assembleRelease :sample:assembleDebug
-./gradlew :lib:publishToMavenLocal          # io.github.mbanucu:blackview-autostart:0.1.0
+./gradlew :lib:publishToMavenLocal          # io.github.mbanucu:blackview-autostart:0.1.1
 ```
 
 On Termux, point AGP at the bionic aapt2; the SDK's is glibc:
@@ -111,12 +123,16 @@ One-time setup, before the first upload:
 
 The first release is two runs of the same tag: dispatch `stage` and check the
 deployment in the portal, then dispatch `publish` to release it and wait. After
-that, publishing a GitHub release does both. The tag is the version (`v0.1.0` →
-`0.1.0`) and must be a bare `X.Y.Z`; `libs.versions.toml`'s `projectVersion`
-must agree with it.
+that, publishing a GitHub release does both. The tag is the version (`v0.1.1` →
+`0.1.1`) and must be a bare `X.Y.Z`; `libs.versions.toml`'s `projectVersion`
+must agree with it. Publishing a release also runs
+`.github/workflows/release-cli.yml`, which attaches `cli/autostart-allow.sh` and
+its `.sha256` to that release only.
 
-**A version is permanent.** Once `0.1.0` is published it can never be replaced
-or deleted; a fix is a new patch version, never a moved tag. See
+**A version is permanent.** Once a version is published (0.1.0 is) it can never
+be replaced or deleted; a fix is a new patch version, never a moved tag.
+`0.1.1` is the version that pairs rows by the vendor IDs; consumers that need
+that matching pin `0.1.1`, while `0.1.0` only has the label/overlap walk. See
 [docs/publishing.md](docs/publishing.md) for the full runbook, the local bundle
 command, and recovery from a half-finished release.
 
@@ -135,9 +151,9 @@ bash tests/run.sh          # tag-to-version cases and a throwaway-key bundle che
 
 ## Acceptance still open
 
-- `publishToMavenLocal` produces the AAR, sources and javadoc; the publish
-  workflow exists, but no Maven Central release has been uploaded yet, so the
-  portal half (namespace, key, token) is unverified.
+- `0.1.0` is on Maven Central. The ID-scoped matching and the release-attached
+  CLI ship as `0.1.1`; that version has not been published yet, so a consumer
+  that needs ID-first pairing must wait for it or build locally.
 - The sample toggle has not been run against the XPLORE 2 in this checkout.
   Device tests for allowlist off (blocked) and on (toggled) come before a
   release.
