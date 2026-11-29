@@ -223,6 +223,10 @@ jobs:
       - name: Release and wait for PUBLISHED
         if: ${{ env.MODE == 'publish' }}
         env:
+          # The summary below names the coordinate; VERSION is not exported by
+          # default, and `set -u` turns that into a failed step *after* Central
+          # has already accepted the release (run 46299150635).
+          VERSION: ${{ steps.identity.outputs.version }}
           DEPLOYMENT: ${{ steps.upload.outputs.deployment }}
           CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
@@ -245,7 +249,9 @@ jobs:
       # the audit possible after Central has permanently accepted it. A re-run of
       # an already-published version exits before bundling; that is not a failure.
       - name: Keep the signed bundle
-        if: always()
+        # A publish run that reuses a VALIDATED deployment does not build a new
+        # bundle (the stage run kept it); hashFiles keeps that from warning.
+        if: always() && hashFiles('out/*-bundle.zip') != ''
         uses: actions/upload-artifact@v4
         with:
           name: maven-bundle
