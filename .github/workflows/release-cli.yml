@@ -1,0 +1,65 @@
+name: release-cli
+
+# A published GitHub release carries the pinned adb CLI next to the Maven
+# coordinate, so a tag names both halves of the project:
+#
+#   cli/autostart-allow.sh
+#   cli/autostart-allow.sh.sha256
+#
+# The event fires for the release being published, so an earlier release is
+# never touched; a re-run of the same release replaces its two assets.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  attach-cli:
+    name: attach the CLI to the release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The assets must come from the tag the release names, not from main.
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Read the version from the release tag
+        id: tag
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          # Same rule as the Maven publish: a bare X.Y.Z, never a suffix.
+          version=$(bash tools/tag-version.sh "$TAG")
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "release $TAG -> $version" >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Checksum the CLI
+        run: |
+          set -euo pipefail
+          # Run from cli/ so the file names the bare asset name; a downloader
+          # can put both files in one directory and run `sha256sum -c`.
+          cd cli
+          sha256sum autostart-allow.sh >autostart-allow.sh.sha256
+          cat autostart-allow.sh.sha256 >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Attach the CLI and its checksum
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" \
+            cli/autostart-allow.sh \
+            cli/autostart-allow.sh.sha256 \
+            --repo "${{ github.repository }}" \
+            --clobber
+          {
+            echo ""
+            echo "attached to \`$TAG\`:"
+            echo "- \`autostart-allow.sh\`"
+            echo "- \`autostart-allow.sh.sha256\`"
+          } >>"$GITHUB_STEP_SUMMARY"

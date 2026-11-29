@@ -39,6 +39,12 @@ android {
     }
 }
 
+dependencies {
+    // RowMatcher is plain Java on purpose: the ID-vs-overlap decision runs in a
+    // JVM test, without Robolectric or a device.
+    testImplementation(libs.junit)
+}
+
 group = "io.github.mbanucu"
 version = providers.gradleProperty("version").getOrElse(libs.versions.projectVersion.get())
 
