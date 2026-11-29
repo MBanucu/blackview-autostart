@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The screen walk needs window content, not a gesture stream. The user
-     enables this service; the library never turns it on. -->
+<!-- The screen walk needs window content, not a gesture stream. It resolves a
+     row by the vendor's view IDs, which the framework only delivers when
+     flagReportViewIds is set; flagDefault alone leaves getViewIdResourceName()
+     null and the walk would drop to the overlap fallback. packageNames is the
+     boundary: the service only sees System Manager's windows, which is every
+     screen this walk drives. The user enables the service; the library never
+     turns it on. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagDefault"
+    android:accessibilityFlags="flagDefault|flagReportViewIds"
     android:canRetrieveWindowContent="true"
     android:description="@string/autostart_service_description"
-    android:notificationTimeout="100" />
+    android:notificationTimeout="100"
+    android:packageNames="com.blackview.systemmanager" />

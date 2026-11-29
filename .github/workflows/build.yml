@@ -29,4 +29,4 @@ jobs:
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - uses: gradle/actions/setup-gradle@v4
       - name: Build library, publish locally and assemble the sample
-        run: ./gradlew --no-daemon :lib:assembleRelease :lib:publishToMavenLocal :sample:assembleDebug
+        run: ./gradlew --no-daemon :lib:test :lib:assembleRelease :lib:publishToMavenLocal :sample:assembleDebug

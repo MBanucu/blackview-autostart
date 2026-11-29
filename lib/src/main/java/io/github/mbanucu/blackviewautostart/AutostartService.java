@@ -16,10 +16,13 @@ import java.util.List;
 /**
  * Drives DokeOS System Manager's autostart list.
  *
- * <p>The vendor draws the list as a plain label beside a checkable Switch with
- * nothing tying the two nodes together, so a text search does not find a row.
- * Rows are paired by vertical overlap instead. The list also keeps its scroll
- * position between opens, so a scan always rewinds to the top first.
+ * <p>The ROM gives a row a stable title ID and a stable switch ID
+ * ({@code autoboot_item_title} and {@code autoboot_item_switch}), so a row is
+ * resolved by ID first and the switch is taken from the title's own row. Older
+ * builds expose no IDs and the vendor ties nothing together there; for those
+ * the original pairing remains: the label beside a checkable Switch is found by
+ * vertical bounds overlap. Either way the list keeps its scroll position
+ * between opens, so a scan always rewinds to the top first.
  *
  * <p>DokeOS wants an off/on pair when a row is re-granted; a reinstall silently
  * invalidates the entry while the row still reads on. That is
@@ -47,7 +50,7 @@ public final class AutostartService extends AccessibilityService {
         }
     }
 
-    /** A row's label and the switch drawn beside it. */
+    /** A row's label and the switch drawn beside it; the box is null without one. */
     private static final class Row {
         final String label;
         final AccessibilityNodeInfo box;
@@ -55,6 +58,25 @@ public final class AutostartService extends AccessibilityService {
         Row(String label, AccessibilityNodeInfo box) {
             this.label = label;
             this.box = box;
+        }
+    }
+
+    /**
+     * One snapshot of the active window: the framework nodes and the plain
+     * descriptions the device-free matcher reads. The two lists share indices.
+     */
+    private static final class Page {
+        final List<AccessibilityNodeInfo> nodes = new ArrayList<>();
+        final List<RowMatcher.Node> plain = new ArrayList<>();
+    }
+
+    private static final class Pending {
+        final AccessibilityNodeInfo node;
+        final int parent;
+
+        Pending(AccessibilityNodeInfo node, int parent) {
+            this.node = node;
+            this.parent = parent;
         }
     }
 
@@ -225,73 +247,54 @@ public final class AutostartService extends AccessibilityService {
 
     // --- accessibility helpers -------------------------------------------------
 
-    private List<AccessibilityNodeInfo> nodes() {
-        List<AccessibilityNodeInfo> out = new ArrayList<>();
+    private Page page() {
+        Page page = new Page();
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) {
-            return out;
+            return page;
         }
-        ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
-        queue.add(root);
+        ArrayDeque<Pending> queue = new ArrayDeque<>();
+        queue.add(new Pending(root, -1));
         while (!queue.isEmpty()) {
-            AccessibilityNodeInfo node = queue.poll();
-            out.add(node);
-            for (int i = 0; i < node.getChildCount(); i++) {
-                AccessibilityNodeInfo child = node.getChild(i);
+            Pending next = queue.poll();
+            int index = page.nodes.size();
+            page.nodes.add(next.node);
+            Rect bounds = new Rect();
+            next.node.getBoundsInScreen(bounds);
+            page.plain.add(new RowMatcher.Node(index, next.parent,
+                    next.node.getViewIdResourceName(), label(next.node),
+                    next.node.isCheckable(), next.node.isChecked(),
+                    bounds.left, bounds.top, bounds.right, bounds.bottom));
+            for (int i = 0; i < next.node.getChildCount(); i++) {
+                AccessibilityNodeInfo child = next.node.getChild(i);
                 if (child != null) {
-                    queue.add(child);
+                    queue.add(new Pending(child, index));
                 }
             }
         }
-        return out;
+        return page;
     }
 
-    private List<Row> visibleRows() {
-        List<AccessibilityNodeInfo> all = nodes();
-        List<Row> out = new ArrayList<>();
-        for (AccessibilityNodeInfo box : all) {
-            if (!box.isCheckable()) {
-                continue;
-            }
-            Rect span = new Rect();
-            box.getBoundsInScreen(span);
-            String best = null;
-            int bestOverlap = 0;
-            for (AccessibilityNodeInfo node : all) {
-                if (node.isCheckable()) {
-                    continue;
-                }
-                CharSequence text = node.getText();
-                if (text == null) {
-                    text = node.getContentDescription();
-                }
-                if (text == null || text.toString().trim().isEmpty()) {
-                    continue;
-                }
-                Rect bounds = new Rect();
-                node.getBoundsInScreen(bounds);
-                int overlap = Math.min(bounds.bottom, span.bottom)
-                        - Math.max(bounds.top, span.top);
-                if (overlap > bestOverlap) {
-                    bestOverlap = overlap;
-                    best = text.toString().trim();
-                }
-            }
-            if (best != null) {
-                out.add(new Row(best, box));
-            }
-        }
-        return out;
+    private List<AccessibilityNodeInfo> nodes() {
+        return page().nodes;
     }
 
     private Row rowOnPage(String label) {
-        String want = label.toLowerCase(java.util.Locale.ROOT);
-        for (Row row : visibleRows()) {
-            if (row.label.toLowerCase(java.util.Locale.ROOT).contains(want)) {
-                return row;
-            }
+        Page page = page();
+        RowMatcher.Match match = RowMatcher.find(page.plain, label);
+        if (match == null) {
+            return null;
         }
-        return null;
+        AccessibilityNodeInfo box = match.box == null ? null : page.nodes.get(match.box.index);
+        return new Row(match.label, box);
+    }
+
+    private static String label(AccessibilityNodeInfo node) {
+        CharSequence text = node.getText();
+        if (text == null) {
+            text = node.getContentDescription();
+        }
+        return text == null ? null : text.toString();
     }
 
     private Row findRow(String label) throws InterruptedException {
@@ -313,6 +316,9 @@ public final class AutostartService extends AccessibilityService {
 
     /** Keeps a switch that sits at the screen edge from failing the tap. */
     private Row nudgeIntoView(String label, Row row) throws InterruptedException {
+        if (row.box == null) {
+            return row;
+        }
         int height = getResources().getDisplayMetrics().heightPixels;
         for (int attempt = 0; attempt < 3; attempt++) {
             Rect span = new Rect();
@@ -389,12 +395,9 @@ public final class AutostartService extends AccessibilityService {
         long deadline = SystemClock.elapsedRealtime() + timeoutMs;
         do {
             for (AccessibilityNodeInfo node : nodes()) {
-                CharSequence label = node.getText();
-                if (label == null) {
-                    label = node.getContentDescription();
-                }
-                if (label != null
-                        && label.toString().toLowerCase(java.util.Locale.ROOT)
+                String value = label(node);
+                if (value != null
+                        && value.toLowerCase(java.util.Locale.ROOT)
                         .contains(text.toLowerCase(java.util.Locale.ROOT))) {
                     return node;
                 }
@@ -409,7 +412,7 @@ public final class AutostartService extends AccessibilityService {
         long deadline = SystemClock.elapsedRealtime() + timeoutMs;
         do {
             Row row = rowOnPage(label);
-            if (row != null && row.box.isChecked() == expected) {
+            if (row != null && row.box != null && row.box.isChecked() == expected) {
                 return row;
             }
             sleep(150);
