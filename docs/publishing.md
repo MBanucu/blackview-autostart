@@ -167,8 +167,13 @@ library as a dependency. Pin `0.1.1` for ID-scoped matching: it pairs
 `autoboot_item_title` with `autoboot_item_switch` and keeps the label/overlap
 walk only as the fallback. `0.1.0` has the fallback alone.
 
+`0.2.0` adds the outcome-reporting API (`apply()` + `AutostartOutcome`, see
+[CHANGELOG.md](../CHANGELOG.md)): #113 can delete its own walker and still
+return its synchronous `result=`/`error=` reply. It is additive over `0.1.1`,
+so a consumer that only needs the fire-and-forget calls can stay on either.
+
 ```kotlin
 dependencies {
-    implementation("io.github.mbanucu:blackview-autostart:0.1.1")
+    implementation("io.github.mbanucu:blackview-autostart:0.2.0")
 }
 ```

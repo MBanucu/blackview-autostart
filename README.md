@@ -37,6 +37,11 @@ if (!BlackviewAutostart.isAccessibilityEnabled(context)) {
 BlackviewAutostart.requestToggle(context, "Phone link proxy"); // off and back on
 BlackviewAutostart.requestAllowed(context, "Phone link proxy", true);
 BlackviewAutostart.openPanel(context);
+
+// The same request with a synchronous reply; a background thread only.
+AutostartOutcome outcome = BlackviewAutostart.apply(
+        context, "Phone link proxy", BlackviewAutostart.MODE_TOGGLE, 60_000);
+String reply = outcome.format(); // result=allowed|blocked, label, before, after
 ```
 
 The AAR's manifest contributes the accessibility service, the in-app command
@@ -55,6 +60,25 @@ still reads on. `requestAllowed` leaves the row in one state.
 The calls return `false` instead of queueing work when the phone is not DokeOS
 or the service is not enabled. Nothing in the library enables the service, and
 nothing writes the vendor allowlist.
+
+`apply(context, label, mode, timeoutMs)` is the blocking form of the same
+request: it attaches a `ResultReceiver`, waits for the service to settle the
+row, and returns an `AutostartOutcome` whose `format()` is the reply a caller
+can keep showing:
+
+```
+result=allowed
+label=Phone link proxy
+before=off
+after=on
+```
+
+or `error=<message>` (`no switch for …`, `not found: …`, `accessibility service
+is not enabled`, the support reason, or a timeout). Call it from a background
+thread: on the main looper it returns `REFUSED` instead of blocking the UI, and
+a service that is enabled but never reports ends in `TIMEOUT` rather than
+hanging. The fire-and-forget calls send the same intent, without the receiver,
+and keep their `true`/`false` contract.
 
 The screen walk resolves a row by the ROM's stable view IDs first: the title
 node `com.blackview.systemmanager:id/autoboot_item_title` is paired with the
@@ -87,7 +111,7 @@ tree.
 ```sh
 export ANDROID_HOME="$HOME/android-sdk"
 ./gradlew :lib:assembleRelease :sample:assembleDebug
-./gradlew :lib:publishToMavenLocal          # io.github.mbanucu:blackview-autostart:0.1.1
+./gradlew :lib:publishToMavenLocal          # io.github.mbanucu:blackview-autostart:0.2.0
 ```
 
 On Termux, point AGP at the bionic aapt2; the SDK's is glibc:
@@ -132,7 +156,11 @@ its `.sha256` to that release only.
 **A version is permanent.** Once a version is published (0.1.0 is) it can never
 be replaced or deleted; a fix is a new patch version, never a moved tag.
 `0.1.1` is the version that pairs rows by the vendor IDs; consumers that need
-that matching pin `0.1.1`, while `0.1.0` only has the label/overlap walk. See
+that matching pin `0.1.1`, while `0.1.0` only has the label/overlap walk.
+`0.2.0` adds `apply()` and `AutostartOutcome`, so a consumer can keep a
+synchronous "what happened" reply without its own walker; it is additive over
+`0.1.1` (every 0.1.1 signature and constant is unchanged). See
+[CHANGELOG.md](CHANGELOG.md), plus
 [docs/publishing.md](docs/publishing.md) for the full runbook, the local bundle
 command, and recovery from a half-finished release.
 
@@ -152,8 +180,12 @@ bash tests/run.sh          # tag-to-version cases and a throwaway-key bundle che
 ## Acceptance still open
 
 - `0.1.0` is on Maven Central. The ID-scoped matching and the release-attached
-  CLI ship as `0.1.1`; that version has not been published yet, so a consumer
-  that needs ID-first pairing must wait for it or build locally.
+  CLI ship as `0.1.1`; `apply()` and `AutostartOutcome` ship as `0.2.0`. Neither
+  newer version has been published yet, so a consumer that needs them must wait
+  or build locally.
+- The outcome path is covered on the JVM (the refusal decision and the reply
+  text) but the `ResultReceiver` hop and the reply from a real walk are
+  device-only: they need the XPLORE 2 with the service enabled.
 - The sample toggle has not been run against the XPLORE 2 in this checkout.
   Device tests for allowlist off (blocked) and on (toggled) come before a
   release.

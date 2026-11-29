@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityService;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Rect;
+import android.os.Bundle;
+import android.os.ResultReceiver;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
@@ -27,6 +29,11 @@ import java.util.List;
  * <p>DokeOS wants an off/on pair when a row is re-granted; a reinstall silently
  * invalidates the entry while the row still reads on. That is
  * {@link BlackviewAutostart#MODE_TOGGLE}, and it is the default request.
+ *
+ * <p>Each request ends with exactly one {@link AutostartOutcome}, sent through
+ * the {@link ResultReceiver} the caller attached, if any. The report is sent on
+ * the walk thread itself, after the row has settled, so no second thread is
+ * involved.
  */
 public final class AutostartService extends AccessibilityService {
 
@@ -43,10 +50,13 @@ public final class AutostartService extends AccessibilityService {
     private static final class Request {
         final String label;
         final int mode;
+        /** Where to report; null for the fire-and-forget calls. */
+        final ResultReceiver reply;
 
-        Request(String label, int mode) {
+        Request(String label, int mode, ResultReceiver reply) {
             this.label = label;
             this.mode = mode;
+            this.reply = reply;
         }
     }
 
@@ -85,12 +95,22 @@ public final class AutostartService extends AccessibilityService {
      * so the latest request waits for {@link #onServiceConnected()}.
      */
     static void request(String label, int mode) {
+        request(label, mode, null);
+    }
+
+    /**
+     * Queues a request that answers through {@code reply} once the row has
+     * settled, including when the answer is that nothing could be settled.
+     * The reply, when present, is sent exactly once.
+     */
+    static void request(String label, int mode, ResultReceiver reply) {
         Target target = Target.parse(label);
         if (target == null) {
             Log.i(TAG, "blank label; no request queued");
+            report(reply, AutostartOutcome.refusedBlankLabel());
             return;
         }
-        Request next = new Request(target.label, mode);
+        Request next = new Request(target.label, mode, reply);
         AutostartService running = instance;
         if (running == null) {
             pending = next;
@@ -131,43 +151,46 @@ public final class AutostartService extends AccessibilityService {
         new Thread(new Runnable() {
             @Override
             public void run() {
+                AutostartOutcome outcome;
                 try {
-                    flow(request);
+                    outcome = flow(request);
                 } catch (Throwable failed) {
                     Log.i(TAG, request.label + " failed="
                             + failed.getClass().getSimpleName() + ": " + failed.getMessage());
+                    outcome = AutostartOutcome.error(request.label,
+                            "walk failed: " + failed.getClass().getSimpleName()
+                                    + (failed.getMessage() == null ? "" : ": " + failed.getMessage()));
                 }
                 Log.i(TAG, request.label + " finished in "
                         + (SystemClock.elapsedRealtime() - begin) + " ms");
+                // Exactly one report per request, on this same walk thread.
+                report(request.reply, outcome);
             }
         }, "blackview-autostart").start();
     }
 
-    private void flow(Request request) throws InterruptedException {
+    private AutostartOutcome flow(Request request) throws InterruptedException {
         if (!openList()) {
             Log.i(TAG, request.label + " failed=autostart list not reachable");
-            return;
+            return AutostartOutcome.error(request.label, "autostart list not reachable");
         }
         Row row = findRow(request.label);
         if (row == null) {
             Log.i(TAG, Target.notFound(request.label));
-            return;
+            return AutostartOutcome.notFound(request.label);
         }
         row = nudgeIntoView(request.label, row);
         if (row.box == null || !row.box.isCheckable()) {
             Log.i(TAG, Target.noSwitch(request.label));
-            return;
+            return AutostartOutcome.noSwitch(request.label);
         }
         switch (request.mode) {
             case BlackviewAutostart.MODE_ON:
-                setAllowed(row, true);
-                break;
+                return setAllowed(row, true);
             case BlackviewAutostart.MODE_OFF:
-                setAllowed(row, false);
-                break;
+                return setAllowed(row, false);
             default:
-                retoggle(row);
-                break;
+                return retoggle(row);
         }
     }
 
@@ -215,14 +238,16 @@ public final class AutostartService extends AccessibilityService {
         }
     }
 
-    private void retoggle(Row row) throws InterruptedException {
+    private AutostartOutcome retoggle(Row row) throws InterruptedException {
         String label = row.label;
         boolean was = row.box.isChecked();
         tap(row.box);
         Row after = waitChecked(label, !was, 3000);
         if (after == null) {
             Log.i(TAG, label + "=tap ignored");
-            return;
+            // Nothing settled: report the row as it still reads, so a script
+            // sees before=after instead of an invented state.
+            return AutostartOutcome.row(label, was, was);
         }
         Log.i(TAG, label + " was=" + (was ? "on" : "off"));
         if (was) {
@@ -231,20 +256,38 @@ public final class AutostartService extends AccessibilityService {
             tap(after.box);
             Row end = waitChecked(label, true, 3000);
             Log.i(TAG, label + " end=" + (end != null ? "on" : "off"));
-        } else {
-            Log.i(TAG, label + " end=on");
+            return AutostartOutcome.row(label, was, end != null);
         }
+        Log.i(TAG, label + " end=on");
+        return AutostartOutcome.row(label, was, true);
     }
 
-    private void setAllowed(Row row, boolean allowed) throws InterruptedException {
+    private AutostartOutcome setAllowed(Row row, boolean allowed) throws InterruptedException {
         String label = row.label;
-        if (row.box.isChecked() == allowed) {
+        boolean was = row.box.isChecked();
+        if (was == allowed) {
             Log.i(TAG, label + " already " + (allowed ? "on" : "off"));
-            return;
+            return AutostartOutcome.row(label, was, allowed);
         }
         tap(row.box);
         Row end = waitChecked(label, allowed, 3000);
         Log.i(TAG, label + " end=" + (end != null ? (allowed ? "on" : "off") : "unchanged"));
+        return AutostartOutcome.row(label, was, end != null ? allowed : was);
+    }
+
+    /** Sends the one answer a caller may be waiting for; no-op without one. */
+    private static void report(ResultReceiver reply, AutostartOutcome outcome) {
+        if (reply == null || outcome == null) {
+            return;
+        }
+        try {
+            Bundle data = outcome.toBundle();
+            reply.send(0, data);
+        } catch (RuntimeException dead) {
+            // The waiting call may have timed out and been collected; the walk
+            // itself is done either way.
+            Log.i(TAG, "reply dropped: " + dead.getClass().getSimpleName());
+        }
     }
 
     // --- accessibility helpers -------------------------------------------------
