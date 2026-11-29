@@ -6,6 +6,16 @@ on:
   workflow_dispatch:
 
 jobs:
+  publish-tests:
+    name: publish script tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # No JDK, no secrets and no network: a throwaway GPG key in a temporary
+      # GNUPGHOME signs fake artifacts, and the tag-to-version rule is a table.
+      - name: Version derivation and bundle contents
+        run: bash tests/run.sh
+
   build:
     runs-on: ubuntu-latest
     steps:

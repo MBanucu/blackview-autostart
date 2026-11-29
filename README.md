@@ -88,13 +88,59 @@ On Termux, point AGP at the bionic aapt2; the SDK's is glibc:
 Versions and SDK levels live in `gradle/libs.versions.toml`. AGP 9.5.2 and the
 Gradle 9.9.2 wrapper are pinned as a pair.
 
+## Publishing to Maven Central
+
+The released coordinate is `io.github.mbanucu:blackview-autostart`. Publishing is
+`.github/workflows/publish.yml`: publishing a GitHub release uploads the version
+and waits until Central reports `PUBLISHED`. A manual dispatch can stop after the
+upload (`stage`) so the deployment can be inspected before it becomes permanent.
+
+One-time setup, before the first upload:
+
+1. **Namespace** — at [central.sonatype.com](https://central.sonatype.com), sign
+   in with GitHub and verify the `io.github.mbanucu` namespace. Without it every
+   upload fails validation. This is the same verified namespace as
+   [screenstream](https://github.com/MBanucu/screenstream).
+2. **Signing key** — put the public half on a keyserver Central can reach
+   (`keyserver.ubuntu.com`); Central validates every `.asc` against it.
+3. **Secrets** — in the repository's Actions secrets (or on the `maven`
+   environment): `SIGNING_KEY` (armored private key, no passphrase),
+   `MAVEN_CENTRAL_USERNAME` and `MAVEN_CENTRAL_PASSWORD` (a portal user token
+   from **Account → Generate User Token**). `SIGNING_PASSWORD` is optional and
+   only needed for a passphrase-protected key.
+
+The first release is two runs of the same tag: dispatch `stage` and check the
+deployment in the portal, then dispatch `publish` to release it and wait. After
+that, publishing a GitHub release does both. The tag is the version (`v0.1.0` →
+`0.1.0`) and must be a bare `X.Y.Z`; `libs.versions.toml`'s `projectVersion`
+must agree with it.
+
+**A version is permanent.** Once `0.1.0` is published it can never be replaced
+or deleted; a fix is a new patch version, never a moved tag. See
+[docs/publishing.md](docs/publishing.md) for the full runbook, the local bundle
+command, and recovery from a half-finished release.
+
+`MBanucu/wireless-adb-keeper` [issue #94](https://github.com/MBanucu/wireless-adb-keeper/issues/94)
+and [issue #113](https://github.com/MBanucu/wireless-adb-keeper/issues/113)
+consume this library, so a release is what lets them pin a real coordinate
+instead of a local build.
+
+Without secrets, the bundle can be built and checked locally, and the tests run
+in CI:
+
+```sh
+bash publish.sh            # signs, checksums and zips lib/build/m2repo's output
+bash tests/run.sh          # tag-to-version cases and a throwaway-key bundle check
+```
+
 ## Acceptance still open
 
-- `publishToMavenLocal` produces the AAR, sources and javadoc; no Maven Central
-  release exists yet.
+- `publishToMavenLocal` produces the AAR, sources and javadoc; the publish
+  workflow exists, but no Maven Central release has been uploaded yet, so the
+  portal half (namespace, key, token) is unverified.
 - The sample toggle has not been run against the XPLORE 2 in this checkout.
   Device tests for allowlist off (blocked) and on (toggled) come before a
-  release, as does the CI publish workflow from wireless-adb-keeper#94.
+  release.
 
 ## License
 
