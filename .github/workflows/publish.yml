@@ -1,0 +1,254 @@
+name: publish
+
+# Publishes io.github.mbanucu:blackview-autostart to Maven Central through the
+# Central Portal. A published GitHub release uploads and releases the version in
+# one run; a manual dispatch can stop after the upload (`stage`) so the first
+# release can be inspected in the portal before it becomes permanent.
+#
+#   stage    upload a USER_MANAGED deployment, print its id, publish nothing
+#   publish  upload (or reuse) the deployment, release it, wait until PUBLISHED
+#
+# A version on Central is permanent: the tag is the version, it has to be a bare
+# X.Y.Z, and a failed release is retried under the same tag rather than a new
+# one unless the artifacts themselves changed.
+#
+# Secrets (repository settings, optionally on a `maven` environment):
+#   SIGNING_KEY              armored private key, no passphrase
+#   SIGNING_PASSWORD         optional; only for a protected key
+#   MAVEN_CENTRAL_USERNAME   portal user token username
+#   MAVEN_CENTRAL_PASSWORD   portal user token password
+# See docs/publishing.md for the one-time namespace prerequisite.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'stage uploads a deployment without publishing it; publish releases it'
+        required: true
+        default: stage
+        type: choice
+        options:
+          - stage
+          - publish
+      tag:
+        description: 'Release tag to publish, for example v0.1.0 (defaults to the dispatched ref)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+# Two runs for the same tag must queue, and a newer run must never cancel one
+# that is halfway through an upload.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag || github.ref_name }}
+  MODE: ${{ github.event_name == 'release' && 'publish' || inputs.mode }}
+
+jobs:
+  maven-central:
+    name: publish to Maven Central
+    runs-on: ubuntu-24.04
+    # publish.sh bounds the portal wait at 1800 s; the build and signing are not,
+    # so the job gets a ceiling of its own.
+    timeout-minutes: 60
+    # The signing key and the token are scoped to this environment, so only a
+    # job that names it can read them; add protection rules there if a manual
+    # dispatch should need a reviewer.
+    environment: maven
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # A dispatch from main with a tag input builds the tag, not main.
+          ref: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+
+      - name: Derive the version from the tag
+        id: identity
+        run: |
+          set -euo pipefail
+          version=$(bash tools/tag-version.sh "$TAG")
+          catalog=$(sed -n 's/^projectVersion *= *"\([^"]*\)".*/\1/p' \
+            gradle/libs.versions.toml)
+          if [ "$version" != "$catalog" ]; then
+            echo "::error::tag $TAG is $version, gradle/libs.versions.toml says $catalog"
+            echo "Bump projectVersion in gradle/libs.versions.toml with the tag, so"
+            echo "publish.sh run by hand defaults to the version that was released."
+            echo "See docs/publishing.md."
+            exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          {
+            echo "### blackview-autostart $version"
+            echo "- mode: \`$MODE\`"
+            echo "- tag: \`$TAG\`"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Install the platform and build-tools
+        run: |
+          set -euo pipefail
+          # The catalog is the one source of truth for these, not a copy here.
+          api=$(sed -n 's/^compileSdk *= *"\([^"]*\)".*/\1/p' gradle/libs.versions.toml)
+          build_tools=$(sed -n 's/^buildTools *= *"\([^"]*\)".*/\1/p' gradle/libs.versions.toml)
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-$api" "build-tools;$build_tools"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref_type == 'tag' }}
+
+      - name: Check the release secrets are present
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        run: |
+          # SIGNING_PASSWORD is optional: a GitHub secret cannot hold an empty
+          # value, so an unprotected key simply leaves it unset. publish.sh then
+          # signs without the loopback passphrase flags.
+          missing=()
+          for name in SIGNING_KEY MAVEN_CENTRAL_USERNAME MAVEN_CENTRAL_PASSWORD; do
+            [ -n "${!name:-}" ] || missing+=("$name")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::missing release secrets: ${missing[*]}"
+            echo "Add them in Settings -> Secrets and variables -> Actions (or on"
+            echo "the 'maven' environment). docs/publishing.md names each one."
+            exit 1
+          fi
+
+      - name: Import the signing key
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          # gpg needs a keyring of its own here; the runner has none, and the real
+          # one must never be touched. No secret is echoed and nothing is passed
+          # on a command line: the key arrives on stdin.
+          umask 077
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          rm -rf "$GNUPGHOME"
+          mkdir -p "$GNUPGHOME"
+          chmod 700 "$GNUPGHOME"
+          printf '%s\n' "$SIGNING_KEY" | gpg --batch --import
+          # Read the whole listing before awk exits: a closed pipe would report
+          # gpg's SIGPIPE as a failure under pipefail.
+          keys=$(gpg --list-secret-keys --with-colons)
+          fpr=$(printf '%s\n' "$keys" | awk -F: '/^fpr/ {print $10; exit}')
+          if [ -z "$fpr" ]; then
+            echo "::error::the imported key has no secret material"
+            echo "SIGNING_KEY must be the armored private key (gpg --armor --export-secret-keys)."
+            exit 1
+          fi
+          echo "PGP_KEY=$fpr" >>"$GITHUB_ENV"
+          echo "GNUPGHOME=$GNUPGHOME" >>"$GITHUB_ENV"
+          echo "- signing key \`$fpr\`" >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Build the publication
+        env:
+          VERSION: ${{ steps.identity.outputs.version }}
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --console=plain \
+            :lib:publishReleasePublicationToOutRepoRepository -Pversion="$VERSION"
+          src="lib/build/m2repo/io/github/mbanucu/blackview-autostart/$VERSION"
+          count=$(find "$src" -maxdepth 1 -type f \
+            \( -name '*.aar' -o -name '*.pom' -o -name '*.module' \
+               -o -name '*-sources.jar' -o -name '*-javadoc.jar' \) | wc -l)
+          if [ "$count" -lt 4 ]; then
+            echo "::error::the publication wrote $count artifacts under $src"
+            find "$src" -maxdepth 1 -type f -printf '%f\n' >&2
+            exit 1
+          fi
+          find "$src" -maxdepth 1 -type f -printf '%f\n' | sort \
+            | sed 's/^/- /' >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Sign, checksum and upload
+        id: upload
+        env:
+          VERSION: ${{ steps.identity.outputs.version }}
+          # The token is only ever in the environment, never on a command line
+          # that a shell trace would print.
+          CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          PGP_PASSPHRASE: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          artifact_dir="lib/build/m2repo/io/github/mbanucu/blackview-autostart/$VERSION"
+          log="$RUNNER_TEMP/publish.log"
+          ARTIFACT_DIR="$artifact_dir" bash publish.sh --upload | tee "$log"
+          deployment=$(sed -n 's/^deployment: //p' "$log")
+          if [ -z "$deployment" ]; then
+            echo "::error::publish.sh printed no deployment id"
+            exit 1
+          fi
+          echo "deployment=$deployment" >>"$GITHUB_OUTPUT"
+
+      - name: Record the staging deployment
+        if: ${{ env.MODE == 'stage' }}
+        env:
+          DEPLOYMENT: ${{ steps.upload.outputs.deployment }}
+        run: |
+          set -euo pipefail
+          if [ "$DEPLOYMENT" = already-published ]; then
+            {
+              echo "- nothing to stage: this version is already published"
+              echo "- to release it, a publish run is not needed either"
+            } >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo "### staged, not published"
+            echo "- deployment: \`$DEPLOYMENT\`"
+            echo ""
+            echo "Check it in the portal, then release it with this workflow's"
+            echo "\`publish\` mode and the same tag, or:"
+            echo '```'
+            echo "bash publish.sh --publish $DEPLOYMENT && bash publish.sh --wait $DEPLOYMENT"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+          echo "deployment $DEPLOYMENT is waiting in the portal; nothing was published"
+
+      - name: Release and wait for PUBLISHED
+        if: ${{ env.MODE == 'publish' }}
+        env:
+          DEPLOYMENT: ${{ steps.upload.outputs.deployment }}
+          CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ "$DEPLOYMENT" = already-published ]; then
+            echo "this version is already published; nothing to release or wait for"
+            echo "- already published before this run; no wait was needed" \
+              >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          bash publish.sh --publish "$DEPLOYMENT"
+          bash publish.sh --wait "$DEPLOYMENT" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo "- deployment \`$DEPLOYMENT\` is PUBLISHED on Maven Central"
+            echo "- \`io.github.mbanucu:blackview-autostart:$VERSION\`"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      # The bundle is what was signed and uploaded. Keeping it on the run makes
+      # the audit possible after Central has permanently accepted it. A re-run of
+      # an already-published version exits before bundling; that is not a failure.
+      - name: Keep the signed bundle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maven-bundle
+          path: out/*-bundle.zip
+          retention-days: 90
+          if-no-files-found: warn
