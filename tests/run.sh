@@ -5,4 +5,5 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 bash "$here/test_version.sh"
 bash "$here/test_bundle.sh"
+bash "$here/test_publish_wait.sh"
 echo "publish tests passed"

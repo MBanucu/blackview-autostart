@@ -89,7 +89,11 @@ release does — so:
 2. Dispatch **publish** with `mode: stage` and `tag: v0.1.1` (or dispatch from
    the tag itself). It uploads a `USER_MANAGED` deployment and prints its id in
    the job summary. Nothing is published yet.
-3. Check the deployment in the portal. When it reads `VALIDATED`, dispatch
+3. A release-triggered run does upload and release in one job, so `--publish`
+   waits for the deployment to reach `VALIDATED` before posting (a fresh upload
+   is still validating for a few seconds; posting then is a 400). `--publish`
+   also treats `PUBLISHED`/`PUBLISHING` as done and `FAILED` as a refusal.
+   Check the deployment in the portal. When it reads `VALIDATED`, dispatch
    **publish** with `mode: publish` and the same tag. The upload step finds the
    existing deployment, releases it, and waits for `PUBLISHED` (bounded at
    1800 s; Central's own sync is most of it).

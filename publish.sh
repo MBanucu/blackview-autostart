@@ -155,9 +155,46 @@ else:
     }
 
     if [ "$action" = --publish ]; then
-        release "$id"
-        echo "deployment $id is publishing"
-        exit 0
+        # A release-triggered run uploads and releases in the same jobs: the POST
+        # is only accepted after validation, and a fresh upload is still
+        # VALIDATING for a few seconds. Posting straight away returned 400 on
+        # 0.1.1 (run 46301606645), which reads like a token problem. Wait for
+        # VALIDATED first, and treat the two post-release states as done.
+        deadline=$((SECONDS + ${VALIDATE_TIMEOUT:-600}))
+        interval=${VALIDATE_INTERVAL:-5}
+        while :; do
+            fields=$(status "$id" | python3 -c '
+import json, sys
+item = json.load(sys.stdin)
+print((item.get("deploymentState") or "UNKNOWN"),
+      (item.get("deploymentName") or "-"))
+')
+            state=${fields%% *}
+            name=${fields#* }
+            case "$state" in
+                VALIDATED)
+                    release "$id"
+                    echo "deployment $id is publishing ($name)"
+                    exit 0
+                    ;;
+                PUBLISHED|PUBLISHING)
+                    echo "deployment $id is already $state ($name)"
+                    exit 0
+                    ;;
+                FAILED)
+                    echo "deployment $id FAILED validation; nothing was published: $name" >&2
+                    echo "the portal lists the errors for this deployment" >&2
+                    exit 1
+                    ;;
+            esac
+            if [ $((SECONDS)) -ge "$deadline" ]; then
+                echo "deployment $id is still $state after ${VALIDATE_TIMEOUT:-600}s" >&2
+                echo "check it with: bash $0 --status $id" >&2
+                exit 1
+            fi
+            echo "deployment $id: $state"
+            sleep "$interval"
+        done
     fi
     if [ "$action" = --status ]; then
         status "$id"
