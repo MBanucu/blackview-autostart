@@ -63,13 +63,28 @@ public final class BootStart {
 
     /** The last recorded boot, or a record with {@code seen == false}. */
     public static Record lastBoot(Context context) {
-        SharedPreferences prefs = prefs(context);
-        long elapsed = prefs.getLong(KEY_ELAPSED, -1);
-        if (elapsed < 0) {
-            return new Record(false, 0, 0, false, 0);
-        }
-        return new Record(true, elapsed, prefs.getLong(KEY_WALL, 0),
-                prefs.getBoolean(KEY_BEFORE_UNLOCK, false), prefs.getInt(KEY_SIGNALS, 1));
+        final SharedPreferences prefs = prefs(context);
+        return BootRecord.read(new BootRecord.Source() {
+            @Override
+            public long elapsedMs() {
+                return prefs.getLong(KEY_ELAPSED, -1);
+            }
+
+            @Override
+            public long wallMs() {
+                return prefs.getLong(KEY_WALL, 0);
+            }
+
+            @Override
+            public boolean beforeUnlock() {
+                return prefs.getBoolean(KEY_BEFORE_UNLOCK, false);
+            }
+
+            @Override
+            public int signals() {
+                return prefs.getInt(KEY_SIGNALS, 1);
+            }
+        });
     }
 
     /** Forgets the record, so the next boot is the first one observed. */

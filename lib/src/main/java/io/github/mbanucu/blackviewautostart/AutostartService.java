@@ -85,10 +85,12 @@ public final class AutostartService extends AccessibilityService {
      * so the latest request waits for {@link #onServiceConnected()}.
      */
     static void request(String label, int mode) {
-        if (label == null || label.trim().isEmpty()) {
+        Target target = Target.parse(label);
+        if (target == null) {
+            Log.i(TAG, "blank label; no request queued");
             return;
         }
-        Request next = new Request(label.trim(), mode);
+        Request next = new Request(target.label, mode);
         AutostartService running = instance;
         if (running == null) {
             pending = next;
@@ -148,12 +150,12 @@ public final class AutostartService extends AccessibilityService {
         }
         Row row = findRow(request.label);
         if (row == null) {
-            Log.i(TAG, request.label + "=not found");
+            Log.i(TAG, Target.notFound(request.label));
             return;
         }
         row = nudgeIntoView(request.label, row);
         if (row.box == null || !row.box.isCheckable()) {
-            Log.i(TAG, request.label + "=no switch");
+            Log.i(TAG, Target.noSwitch(request.label));
             return;
         }
         switch (request.mode) {

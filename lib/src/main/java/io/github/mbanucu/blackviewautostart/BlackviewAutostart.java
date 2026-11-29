@@ -5,9 +5,12 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import android.provider.Settings;
+import android.util.Log;
 import android.view.accessibility.AccessibilityManager;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -24,6 +27,8 @@ import java.util.List;
  * screen and stops there.
  */
 public final class BlackviewAutostart {
+
+    private static final String TAG = "BlackviewAutostart";
 
     /** Package that owns the DokeOS System Manager. */
     public static final String MANAGER_PACKAGE = "com.blackview.systemmanager";
@@ -62,12 +67,7 @@ public final class BlackviewAutostart {
      * walk expects. A false result is a named reason to stop, not a fallback.
      */
     public static boolean isSupported(Context context) {
-        try {
-            context.getPackageManager().getPackageInfo(MANAGER_PACKAGE, 0);
-            return true;
-        } catch (PackageManager.NameNotFoundException missing) {
-            return false;
-        }
+        return support(context).supported;
     }
 
     /** Whether the user has enabled {@link AutostartService} in Settings. */
@@ -79,18 +79,37 @@ public final class BlackviewAutostart {
         }
         List<AccessibilityServiceInfo> enabled =
                 manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK);
-        ComponentName expected = new ComponentName(context, AutostartService.class);
+        if (enabled == null) {
+            return false;
+        }
+        List<String> components = new ArrayList<>();
         for (AccessibilityServiceInfo info : enabled) {
             if (info.getResolveInfo() == null || info.getResolveInfo().serviceInfo == null) {
                 continue;
             }
-            String pkg = info.getResolveInfo().serviceInfo.packageName;
-            String cls = info.getResolveInfo().serviceInfo.name;
-            if (expected.getPackageName().equals(pkg) && expected.getClassName().equals(cls)) {
-                return true;
-            }
+            components.add(AccessibilityCheck.component(
+                    info.getResolveInfo().serviceInfo.packageName,
+                    info.getResolveInfo().serviceInfo.name));
         }
-        return false;
+        ComponentName expected = new ComponentName(context, AutostartService.class);
+        return AccessibilityCheck.isEnabled(
+                AccessibilityCheck.component(expected.getPackageName(), expected.getClassName()),
+                components);
+    }
+
+    /**
+     * The package check the public method has always used, plus the pure
+     * support decision. The manager remains the only positive signal.
+     */
+    private static Support.Detection support(Context context) {
+        boolean installed;
+        try {
+            context.getPackageManager().getPackageInfo(MANAGER_PACKAGE, 0);
+            installed = true;
+        } catch (PackageManager.NameNotFoundException missing) {
+            installed = false;
+        }
+        return Support.detect(Build.DISPLAY, installed);
     }
 
     /** Opens Android's accessibility settings so the user can enable the service. */
@@ -136,15 +155,21 @@ public final class BlackviewAutostart {
     }
 
     private static boolean request(Context context, String label, int mode) {
-        if (label == null || label.trim().isEmpty()) {
+        Target target = Target.parse(label);
+        if (target == null) {
             return false;
         }
-        if (!isSupported(context) || !isAccessibilityEnabled(context)) {
+        Support.Detection support = support(context);
+        if (!support.supported) {
+            Log.i(TAG, support.reason);
+            return false;
+        }
+        if (!isAccessibilityEnabled(context)) {
             return false;
         }
         Intent intent = new Intent(ACTION_TOGGLE);
         intent.setComponent(new ComponentName(context, AutostartCommand.class));
-        intent.putExtra(EXTRA_LABEL, label.trim());
+        intent.putExtra(EXTRA_LABEL, target.label);
         intent.putExtra(EXTRA_MODE, mode);
         context.sendBroadcast(intent);
         return true;
