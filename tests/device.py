@@ -276,9 +276,12 @@ def main(argv=None):
     try:
         # Always install the APK this run was given; otherwise an older
         # sample on the phone would be tested and its missing ids would look
-        # like a selector bug.
+        # like a selector bug. CI signs each debug build with a different
+        # throwaway key, so reinstall over an older build needs an uninstall.
+        if was_installed:
+            adb(serial, "uninstall", SAMPLE_PACKAGE, check=False)
         say("install: %s" % sample)
-        adb(serial, "install", "-r", str(sample))
+        adb(serial, "install", str(sample))
         start_sample(serial)
 
         say("record: screenstream %s" % SCREENSTREAM_VERSION)
