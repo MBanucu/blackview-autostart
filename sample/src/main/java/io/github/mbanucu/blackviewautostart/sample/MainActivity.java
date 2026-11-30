@@ -3,6 +3,7 @@ package io.github.mbanucu.blackviewautostart.sample;
 import android.app.Activity;
 import android.os.Bundle;
 import android.text.InputType;
+import android.util.Log;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -10,6 +11,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import io.github.mbanucu.blackviewautostart.AutostartOutcome;
 import io.github.mbanucu.blackviewautostart.BlackviewAutostart;
 import io.github.mbanucu.blackviewautostart.BootStart;
 
@@ -23,6 +25,7 @@ public final class MainActivity extends Activity {
 
     private EditText label;
     private TextView status;
+    private TextView outcome;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -36,6 +39,15 @@ public final class MainActivity extends Activity {
         status = new TextView(this);
         status.setTextSize(15);
         root.addView(status);
+
+        // The device suite reads this node: it holds AutostartOutcome.format()
+        // from the blocking apply() call, so the assertion is the library's own
+        // reply rather than a toast the test cannot see.
+        outcome = new TextView(this);
+        outcome.setId(R.id.outcome);
+        outcome.setTextSize(15);
+        outcome.setText("outcome: none yet");
+        root.addView(outcome);
 
         label = new EditText(this);
         label.setInputType(InputType.TYPE_CLASS_TEXT);
@@ -60,13 +72,13 @@ public final class MainActivity extends Activity {
         root.addView(button("Toggle off and back on", new View.OnClickListener() {
             @Override
             public void onClick(View view) {
-                request(true);
+                apply(BlackviewAutostart.MODE_TOGGLE);
             }
         }));
         root.addView(button("Leave allowed", new View.OnClickListener() {
             @Override
             public void onClick(View view) {
-                request(false);
+                apply(BlackviewAutostart.MODE_ON);
             }
         }));
 
@@ -80,8 +92,13 @@ public final class MainActivity extends Activity {
         return button;
     }
 
-    private void request(boolean toggle) {
-        String target = label.getText().toString().trim();
+    /**
+     * The blocking form of the request, off the main thread, so the screen
+     * shows what {@link AutostartOutcome#format()} says happened. A test reads
+     * that text; a person sees it too.
+     */
+    private void apply(final int mode) {
+        final String target = label.getText().toString().trim();
         if (!BlackviewAutostart.isSupported(this)) {
             toast("This is not a DokeOS build");
             return;
@@ -90,10 +107,22 @@ public final class MainActivity extends Activity {
             toast("Enable the accessibility service first");
             return;
         }
-        boolean queued = toggle
-                ? BlackviewAutostart.requestToggle(this, target)
-                : BlackviewAutostart.requestAllowed(this, target, true);
-        toast(queued ? "request sent: " + target : "request refused");
+        outcome.setText("outcome: running " + target + "…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final AutostartOutcome result = BlackviewAutostart.apply(
+                        MainActivity.this, target, mode, 60_000);
+                final String text = result.format();
+                Log.i("AutostartSample", text);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        outcome.setText(text);
+                    }
+                });
+            }
+        }, "autostart-sample").start();
     }
 
     @Override

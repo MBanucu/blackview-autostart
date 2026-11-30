@@ -5,3 +5,8 @@ local.properties
 *.idsig
 *.keystore
 out/
+
+# Recorded device runs and their pulled artifacts
+tests/out/
+
+__pycache__/

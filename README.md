@@ -187,18 +187,38 @@ bash publish.sh            # signs, checksums and zips lib/build/m2repo's output
 bash tests/run.sh          # tag-to-version cases and a throwaway-key bundle check
 ```
 
+## Recorded device run
+
+`tests/device.sh` is the phone half: it installs the sample, enables the
+service the AAR declares, records one run with screenstream, taps
+`Toggle off and back on` by text, waits for `AutostartOutcome.format()` in the
+sample's `outcome` node, and reads the row's own checked states from the
+recorded `ui-*.json`. It puts the accessibility settings and the row back,
+then writes `report.json` beside the MP4.
+
+```sh
+./gradlew :sample:assembleDebug
+python3 -m pip install screenstream-client
+export SCREENSTREAM_APK=/path/to/screenstream-0.5.1.apk   # or the cache default
+bash tests/device.sh --serial XPLO2EEA0001541
+```
+
+Exit codes: `0` the toggle passed, `1` an assertion failed, `3` no phone (the
+explicit skip), `4` a missing APK or client. `bash tests/device.sh --check`
+is the probe the CI job runs; it prints the skip and returns `3` rather than a
+green step that did nothing.
+
+The suite covers the off/on half only. The reboot half (`BootRecord`) is not
+driven: a reboot would drop the phone link this machine uses as its uplink, so
+it needs a scheduled run with out-of-band access. `BootRecordTest` covers the
+record's shape, not the boot.
+
 ## Acceptance still open
 
-- `0.1.0` is on Maven Central. The ID-scoped matching and the release-attached
-  CLI ship as `0.1.1`; `apply()` and `AutostartOutcome` ship as `0.2.0`. Neither
-  newer version has been published yet, so a consumer that needs them must wait
-  or build locally.
-- The outcome path is covered on the JVM (the refusal decision and the reply
-  text) but the `ResultReceiver` hop and the reply from a real walk are
-  device-only: they need the XPLORE 2 with the service enabled.
-- The sample toggle has not been run against the XPLORE 2 in this checkout.
-  Device tests for allowlist off (blocked) and on (toggled) come before a
-  release.
+- `0.3.0` is on Maven Central and the CLI is attached to `v0.3.0`. The
+  device run records the `apply()` outcome and the switch transition that
+  `0.2.0` introduced, so a consumer no longer has to trust a one-off report.
+- The reboot path still has no recorded run; see the note above.
 
 ## License
 
