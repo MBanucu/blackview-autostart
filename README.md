@@ -1,5 +1,7 @@
 # blackview-autostart
 
+![The DokeOS Auto Start Management screen: the Phone link proxy row with its switch on, and below it the CLI answering that Phone link proxy is allowed](docs/images/autostart-row.png)
+
 The DokeOS autostart allowlist as a library instead of a shell script plus a
 one-off app.
 
