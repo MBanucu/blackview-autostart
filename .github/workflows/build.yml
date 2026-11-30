@@ -16,6 +16,25 @@ jobs:
       - name: Version derivation and bundle contents
         run: bash tests/run.sh
 
+  device:
+    name: device suite (skips without a phone)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # tests/run.sh already ran the parser. This job only proves the phone
+      # half refuses to pretend: no device is exit 3, reported as a notice,
+      # and never a green run that did not happen.
+      - name: Probe for a device (3 = skip)
+        run: |
+          set +e
+          bash tests/device.sh --check
+          code=$?
+          if [ "$code" -eq 3 ]; then
+            echo "::notice title=device suite skipped::no adb device attached; run bash tests/device.sh on the phone"
+            exit 0
+          fi
+          exit "$code"
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -30,3 +49,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build library, publish locally and assemble the sample
         run: ./gradlew --no-daemon :lib:test :lib:assembleRelease :lib:publishToMavenLocal :sample:assembleDebug
+      # tests/device.sh needs the sample; download it from here instead of
+      # building on the phone host. The debug APK is unsigned test material.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sample-debug
+          path: sample/build/outputs/apk/debug/sample-debug.apk
+          retention-days: 14
