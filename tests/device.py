@@ -2,8 +2,8 @@
 """Record one XPLORE 2 autostart off/on toggle with the library and screenstream.
 
 The suite installs the sample, enables the sample's accessibility service (the
-AAR contributes it), starts one screenstream run, taps the sample's toggle by
-text, waits for ``AutostartOutcome.format()`` and then reads the row's own
+AAR contributes it), starts one screenstream run, taps the sample's `toggle` button by
+resource id, waits for ``AutostartOutcome.format()`` and then reads the row's own
 checked states from the recorded ``ui-*.json`` snapshots. The row and the
 accessibility settings are put back before it exits.
 
@@ -115,7 +115,10 @@ def probe(requested):
 
 
 def package_installed(serial, package):
-    return "package:" in sh(serial, "pm", "path", package)
+    # `pm path` exits 1 when the package is absent; that is the answer, not an
+    # error.
+    done = adb(serial, "shell", "pm", "path", package, check=False)
+    return "package:" in done.stdout
 
 
 def read_setting(serial, namespace, key):
@@ -148,6 +151,22 @@ def enable_service(serial):
     sh(serial, "settings", "put", "secure", "enabled_accessibility_services",
        ":".join(services))
     sh(serial, "settings", "put", "secure", "accessibility_enabled", "1")
+
+
+def wait_service(serial, timeout=20.0):
+    """Wait until Android has bound the sample's service.
+
+    The setting is written first and the manager binds a moment later; a
+    sample resumed in between reads ``Accessibility service: off`` and the
+    library refuses. ``Autostart toggle`` is the label the AAR declares.
+    """
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if "Autostart toggle" in sh(serial, "dumpsys", "accessibility"):
+            return
+        time.sleep(0.5)
+    raise SuiteError("the sample's accessibility service did not bind within "
+                     "%.0f s" % timeout)
 
 
 def clear_log(serial):
@@ -264,12 +283,13 @@ def main(argv=None):
                   record=True, ui_record=True)
         run.start()
         enable_service(serial)
+        wait_service(serial)
         start_sample(serial)
 
         run.mark("sample-ready")
         clear_log(serial)
-        say("tap: Toggle off and back on")
-        run.tap_text("Toggle off and back on")
+        say("tap: toggle (id)")
+        run.tap_id("toggle")
         outcome = wait_outcome(serial)
         say(outcome)
 

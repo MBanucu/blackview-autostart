@@ -69,12 +69,14 @@ public final class MainActivity extends Activity {
                 }
             }
         }));
-        root.addView(button("Toggle off and back on", new View.OnClickListener() {
+        Button toggle = button("Toggle off and back on", new View.OnClickListener() {
             @Override
             public void onClick(View view) {
                 apply(BlackviewAutostart.MODE_TOGGLE);
             }
-        }));
+        });
+        toggle.setId(R.id.toggle);
+        root.addView(toggle);
         root.addView(button("Leave allowed", new View.OnClickListener() {
             @Override
             public void onClick(View view) {

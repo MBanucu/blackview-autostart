@@ -190,8 +190,8 @@ bash tests/run.sh          # tag-to-version cases and a throwaway-key bundle che
 ## Recorded device run
 
 `tests/device.sh` is the phone half: it installs the sample, enables the
-service the AAR declares, records one run with screenstream, taps
-`Toggle off and back on` by text, waits for `AutostartOutcome.format()` in the
+service the AAR declares, records one run with screenstream, taps the sample's `toggle` button by
+resource id, waits for `AutostartOutcome.format()` in the
 sample's `outcome` node, and reads the row's own checked states from the
 recorded `ui-*.json`. It puts the accessibility settings and the row back,
 then writes `report.json` beside the MP4.
