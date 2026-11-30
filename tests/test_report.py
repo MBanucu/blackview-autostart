@@ -17,22 +17,25 @@ sys.path.insert(0, str(HERE))
 import report  # noqa: E402
 
 
-def node(node_id="", text="", checked=False, children=None):
+def node(node_id="", text="", checked=False, children=None, bounds=None):
     return {
         "id": node_id,
         "class": "android.widget.TextView",
         "text": text,
         "checked": checked,
+        "bounds": bounds,
         "children": children or [],
     }
 
 
-def row(label, checked):
-    return node(children=[
-        node("com.blackview.systemmanager:id/autoboot_item_title", label),
-        node("com.blackview.systemmanager:id/autoboot_item_switch", "",
-             checked),
-    ])
+def row(label, checked, top=None):
+    title = node("com.blackview.systemmanager:id/autoboot_item_title", label)
+    switch = node("com.blackview.systemmanager:id/autoboot_item_switch", "",
+                  checked)
+    if top is not None:
+        title["bounds"] = [240, top, 700, top + 86]
+        switch["bounds"] = [1176, top - 1, 1352, top + 87]
+    return node(children=[title, switch])
 
 
 def snapshot(*rows, outcome=None, package="com.blackview.systemmanager"):
@@ -60,6 +63,21 @@ class ReportTests(unittest.TestCase):
         only_other = [snapshot(row("Other", True))]
         self.assertEqual([], report.switch_sequence(
             only_other, "Phone link proxy"))
+
+    def test_bounds_pair_the_label_with_its_own_switch(self):
+        # The vendor list puts every title and switch under the same list node,
+        # so the row must come from the overlapping bounds, not the first
+        # switch in the snapshot.
+        documents = [snapshot(row("Other", True, top=579),
+                             row("Phone link proxy", False, top=819))]
+        self.assertEqual([False], report.switch_sequence(
+            documents, "Phone link proxy"))
+
+    def test_document_order_pairs_them_when_bounds_are_absent(self):
+        documents = [snapshot(row("Phone link proxy", False),
+                              row("Other", True))]
+        self.assertEqual([False], report.switch_sequence(
+            documents, "Phone link proxy"))
 
     def test_a_scrolled_snapshot_does_not_guess(self):
         scrolled = snapshot(row("Pirika", False))

@@ -35,30 +35,62 @@ def _is_switch(node):
     return (node.get("id") or "").endswith("autoboot_item_switch")
 
 
+def _is_title(node):
+    return (node.get("id") or "").endswith("autoboot_item_title")
+
+
+def _bounds(node):
+    bounds = node.get("bounds")
+    if isinstance(bounds, list) and len(bounds) == 4:
+        try:
+            return [int(value) for value in bounds]
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _vertical_overlap(one, two):
+    return min(one[3], two[3]) - max(one[1], two[1])
+
+
 def switch_for_label(document, label):
     """The checked state of the switch on the row whose text is ``label``.
 
-    The row container is the nearest ancestor of the label that also holds an
-    ``autoboot_item_switch`` node. When the label is not in this snapshot (the
-    list is scrolled elsewhere), the answer is ``None``; the suite skips that
-    snapshot instead of guessing from an unrelated row.
+    DokeOS puts the title and the switch in separate sibling containers under
+    ``autoboot_list``, so ancestry cannot pair them: the nearest common parent
+    holds every row. The row is the switch whose vertical bounds overlap the
+    title's, preferring the largest overlap. When the label is not in this
+    snapshot (the list is scrolled elsewhere), the answer is ``None``; the
+    suite skips that snapshot instead of guessing from an unrelated row.
     """
     found = nodes(document)
     if not found:
         return None
-    parent = {}
+    switches = [node for node in found if _is_switch(node)]
     for node in found:
-        for child in node.get("children") or []:
-            parent[id(child)] = node
-    for node in found:
+        if not _is_title(node):
+            continue
         if (node.get("text") or "").strip() != label:
             continue
-        current = node
-        while id(current) in parent:
-            current = parent[id(current)]
-            switches = [child for child in walk(current) if _is_switch(child)]
-            if switches:
-                return bool(switches[0].get("checked"))
+        title_bounds = _bounds(node)
+        if title_bounds is not None:
+            pairs = []
+            for switch in switches:
+                switch_bounds = _bounds(switch)
+                if switch_bounds is None:
+                    continue
+                overlap = _vertical_overlap(title_bounds, switch_bounds)
+                if overlap > 0:
+                    pairs.append((overlap, switch))
+            if pairs:
+                pairs.sort(key=lambda pair: pair[0], reverse=True)
+                return bool(pairs[0][1].get("checked"))
+        # A snapshot without bounds: fall back to document order, which is the
+        # order the vendor list draws its rows in.
+        index = found.index(node)
+        for switch in found[index:]:
+            if _is_switch(switch):
+                return bool(switch.get("checked"))
     return None
 
 
