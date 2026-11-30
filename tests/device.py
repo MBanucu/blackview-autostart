@@ -323,6 +323,7 @@ def main(argv=None):
 
         off_outcome = apply_mode("block", "off")
         on_outcome = apply_mode("allow", "on")
+        outcome = on_outcome
 
         before = outcome_field(off_outcome, "before")
         after = outcome_field(on_outcome, "after")
