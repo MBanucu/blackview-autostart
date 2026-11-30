@@ -197,6 +197,8 @@ recorded `ui-*.json`. It puts the accessibility settings and the row back,
 then writes `report.json` beside the MP4.
 
 ```sh
+# Build the sample locally, or download the build job's artifact:
+#   gh run download --repo MBanucu/blackview-autostart -n sample-debug -D sample-apk
 ./gradlew :sample:assembleDebug
 python3 -m pip install screenstream-client
 export SCREENSTREAM_APK=/path/to/screenstream-0.5.1.apk   # or the cache default
