@@ -94,13 +94,21 @@ switch is reported as `no switch`.
 export PHONE_SERIAL=...        # optional
 cli/autostart-allow.sh --list
 cli/autostart-allow.sh --check "Phone link proxy"
-cli/autostart-allow.sh "Phone link proxy"       # allow it
+cli/autostart-allow.sh "Phone link proxy"        # allow it
+cli/autostart-allow.sh --toggle "Phone link proxy" # off, then on
 cli/autostart-allow.sh --off "Phone link proxy"
 ```
 
-Exit codes: `0` allowed/already/check found it; `1` not found or still off;
-`2` usage; `3` the list could not be read (locked phone, or not the ROM this
-expects). The phone must be unlocked.
+One label per invocation; a second one is a usage error instead of a silent
+last-wins. `--on` (and the default) is idempotent and leaves an already-allowed
+row alone. `--toggle` is the re-registration step: a reinstall invalidates the
+DokeOS entry while the row still reads on, so the row has to go off and back
+on. That is what the library's `MODE_TOGGLE` does in-process; the CLI now
+covers the same case over adb.
+
+Exit codes: `0` allowed/re-registered/already on/check found it on; `1` not
+found or still off; `2` usage; `3` the list could not be read (locked phone, or
+not the ROM this expects). The phone must be unlocked.
 
 A published GitHub release also carries `cli/autostart-allow.sh` and its
 `.sha256`, so the adb route is available from the tag as well as the source

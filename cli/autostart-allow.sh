@@ -2,9 +2,18 @@
 # autostart-allow.sh -- allowlist an app in DokeOS's autostart manager over adb.
 #
 #   ./autostart-allow.sh "Wireless ADB Keeper"          # allow it (default)
+#   ./autostart-allow.sh --toggle "Wireless ADB Keeper" # off and back on
 #   ./autostart-allow.sh --check "Wireless ADB Keeper"  # report only, no toggle
 #   ./autostart-allow.sh --off "Wireless ADB Keeper"    # remove the allowance
 #   ./autostart-allow.sh --list                         # print the allowlist
+#
+# One label per invocation: pass a second one and this exits 2 rather than
+# quietly driving only the last.
+#
+# --on is idempotent: a row that is already on is left alone. --toggle is the
+# re-registration step: DokeOS invalidates an entry when the app is reinstalled
+# while the row still reads on, so after every install the row has to go off
+# and back on. This is what the library's MODE_TOGGLE does in-process.
 #
 # The screen is System Manager > App Management > Auto Start Management. DokeOS
 # keeps that list behind a signature permission
@@ -15,7 +24,7 @@
 # This is the adb twin of the library's accessibility service. Use it before a
 # consumer app is installed, or when the service cannot be enabled.
 #
-# Exit status: 0 allowed (or already, or --check found it allowed), 1 not
+# Exit status: 0 allowed, re-registered, already on, or --check found it on; 1 not
 # found or still off, 2 usage, 3 the list could not be read (locked, or the
 # ROM is not showing the screen this script expects).
 if [ -z "${BASH_VERSION:-}" ]; then
@@ -26,13 +35,14 @@ set -uo pipefail
 SERIAL=${PHONE_SERIAL:-}
 MODE=allow
 TARGET=""
+TARGETS=0
 MANAGER=com.blackview.systemmanager
 AUTOSTART_ACTIVITY=$MANAGER/com.freeme.freemanager.autoboot.AutoStartMainActivity
 MAIN_ACTIVITY=$MANAGER/.MainActivity
 SCREEN="System Manager > App Management > Auto Start Management"
 
 usage() {
-    sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 }
 
@@ -41,11 +51,19 @@ while [ $# -gt 0 ]; do
         --list) MODE=list ;;
         --off) MODE=off ;;
         --on) MODE=allow ;;
+        --toggle) MODE=toggle ;;
         --check) MODE=check ;;
         --serial) SERIAL=${2:-}; shift ;;
         -h|--help) usage ;;
         -*) echo "unknown option: $1" >&2; usage ;;
-        *) TARGET=$1 ;;
+        *)
+            TARGETS=$((TARGETS + 1))
+            if [ "$TARGETS" -gt 1 ]; then
+                echo "one label per invocation; run it once for each row" >&2
+                usage
+            fi
+            TARGET=$1
+            ;;
     esac
     shift
 done
@@ -356,6 +374,32 @@ await_state() {
     done
     return 1
 }
+
+if [ "$MODE" = toggle ]; then
+    coords=$(ask switch "$TARGET") || { echo "the row has no switch" >&2; exit 1; }
+    if [ "$state" = "false" ]; then
+        tap_at $coords
+        if await_state true; then
+            echo "$TARGET is allowed now (it was off)"
+            exit 0
+        fi
+        echo "$TARGET is still off" >&2
+        exit 1
+    fi
+    tap_at $coords
+    if ! await_state false; then
+        echo "$TARGET did not turn off" >&2
+        exit 1
+    fi
+    coords=$(ask switch "$TARGET") || { echo "the row has no switch after turning it off" >&2; exit 1; }
+    tap_at $coords
+    if await_state true; then
+        echo "$TARGET is re-registered (off, then on)"
+        exit 0
+    fi
+    echo "$TARGET stayed off after re-registration" >&2
+    exit 1
+fi
 
 if [ "$MODE" = off ]; then
     if [ "$state" = "false" ]; then
