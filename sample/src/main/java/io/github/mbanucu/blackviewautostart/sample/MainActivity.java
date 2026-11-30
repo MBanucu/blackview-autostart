@@ -77,12 +77,22 @@ public final class MainActivity extends Activity {
         });
         toggle.setId(R.id.toggle);
         root.addView(toggle);
-        root.addView(button("Leave allowed", new View.OnClickListener() {
+        Button block = button("Block (leave off)", new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                apply(BlackviewAutostart.MODE_OFF);
+            }
+        });
+        block.setId(R.id.block);
+        root.addView(block);
+        Button allow = button("Leave allowed", new View.OnClickListener() {
             @Override
             public void onClick(View view) {
                 apply(BlackviewAutostart.MODE_ON);
             }
-        }));
+        });
+        allow.setId(R.id.allow);
+        root.addView(allow);
 
         setContentView(root);
     }

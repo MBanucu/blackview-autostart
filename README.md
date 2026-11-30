@@ -190,13 +190,14 @@ bash tests/run.sh          # tag-to-version cases and a throwaway-key bundle che
 ## Recorded device run
 
 `tests/device.sh` is the phone half: it installs the sample, enables the
-service the AAR declares, records one run with screenstream, taps the sample's `toggle` button by
-resource id, waits for `AutostartOutcome.format()` in the
-sample's `outcome` node, and reads the row's own checked states from the
-recorded `ui-*.json`. A cold first open of the vendor list can race the row
-population, so a `not found` outcome is retried once against the warm list;
-both attempts stay in the recording. It puts the accessibility settings and
-the row back, then writes `report.json` beside the MP4.
+service the AAR declares, records one run with screenstream, and drives the
+sample's `block` and `allow` buttons by resource id. It waits for
+`AutostartOutcome.format()` in the sample's `outcome` node after each request,
+snapshots the vendor list in between, and reads the row's own checked states
+from the recorded `ui-*.json`. A cold first open of the vendor list can race
+the row population, so a `not found` outcome is retried once against the warm
+list; both attempts stay in the recording. It puts the accessibility settings
+and the row back, then writes `report.json` beside the MP4.
 
 ```sh
 # Build the sample locally, or download the build job's artifact:
@@ -207,7 +208,7 @@ export SCREENSTREAM_APK=/path/to/screenstream-0.5.1.apk   # or the cache default
 bash tests/device.sh --serial XPLO2EEA0001541
 ```
 
-Exit codes: `0` the toggle passed, `1` an assertion failed, `3` no phone (the
+Exit codes: `0` both requests passed, `1` an assertion failed, `3` no phone (the
 explicit skip), `4` a missing APK or client. `bash tests/device.sh --check`
 is the probe the CI job runs; it prints the skip and returns `3` rather than a
 green step that did nothing.

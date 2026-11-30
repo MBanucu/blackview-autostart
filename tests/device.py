@@ -297,26 +297,46 @@ def main(argv=None):
         start_sample(serial, restart=False)
 
         run.mark("sample-ready")
-        # The first cold open of the vendor list can race the row population;
-        # a second attempt walks a warm list. Keep both in the recording.
-        outcome = None
-        for attempt in (1, 2):
-            start_sample(serial, restart=False)
-            run.mark("attempt-%d" % attempt)
-            clear_log(serial)
-            say("tap: toggle (id), attempt %d" % attempt)
-            run.tap_id("toggle")
-            outcome = wait_outcome(serial)
-            say(outcome)
-            if not outcome.startswith("error=not found"):
-                break
 
-        before = outcome_field(outcome, "before")
-        after = outcome_field(outcome, "after")
-        if not outcome.startswith("result="):
-            raise SuiteError("the library did not settle the row: %s" % outcome)
+        def apply_mode(selector, expected):
+            """Tap one sample button and return the library's settled reply.
+
+            The first cold open of the vendor list can race the row
+            population; a second attempt walks a warm list. The vendor list
+            is in front when the call returns, so snapshot it before bringing
+            the sample forward again: that is the row state the assertion
+            reads.
+            """
+            last = None
+            for attempt in (1, 2):
+                start_sample(serial, restart=False)
+                run.mark("%s-%d" % (expected, attempt))
+                clear_log(serial)
+                say("tap: %s (%s), attempt %d" % (selector, expected, attempt))
+                run.tap_id(selector)
+                last = wait_outcome(serial)
+                say(last)
+                if not last.startswith("error=not found"):
+                    run.snapshot()
+                    return last
+            return last
+
+        off_outcome = apply_mode("block", "off")
+        on_outcome = apply_mode("allow", "on")
+
+        before = outcome_field(off_outcome, "before")
+        after = outcome_field(on_outcome, "after")
+        if not off_outcome.startswith("result="):
+            raise SuiteError("the library did not settle the off row: %s"
+                             % off_outcome)
+        if outcome_field(off_outcome, "after") != "off":
+            raise SuiteError("the off request ended with after=%r, not off"
+                             % outcome_field(off_outcome, "after"))
+        if not on_outcome.startswith("result="):
+            raise SuiteError("the library did not settle the on row: %s"
+                             % on_outcome)
         if after != "on":
-            raise SuiteError("the toggle ended with after=%r, not on" % after)
+            raise SuiteError("the on request ended with after=%r, not on" % after)
 
         start_sample(serial, restart=False)
         snapshot = run.snapshot()
@@ -324,10 +344,10 @@ def main(argv=None):
         sys.path.insert(0, str(HERE))
         import report as report_module
         shown_text = report_module.outcome_text(shown)
-        if shown_text != outcome:
+        if shown_text != on_outcome:
             raise SuiteError(
                 "the activity shows %r, the library logged %r"
-                % (shown_text, outcome))
+                % (shown_text, on_outcome))
         run.mark("outcome")
         stopped = run.stop() is not None
     except (SuiteError, OSError) as failed:

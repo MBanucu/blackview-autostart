@@ -2,6 +2,8 @@
 <resources>
     <!-- The device suite reads this node's text: it is AutostartOutcome.format(). -->
     <item type="id" name="outcome" />
-    <!-- The suite taps this button by selector; the label is theme-dependent. -->
+    <!-- The suite taps these buttons by selector; labels are theme-dependent. -->
     <item type="id" name="toggle" />
+    <item type="id" name="block" />
+    <item type="id" name="allow" />
 </resources>
