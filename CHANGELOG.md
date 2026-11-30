@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.0 — CLI re-registration
+
+The adb CLI can now do the off-and-back-on re-registration the library has had
+as `MODE_TOGGLE`, so the separate `phone-tools/autotoggle` app is no longer
+needed for the post-install step. The library API is unchanged.
+
+### Added
+
+- `cli/autostart-allow.sh --toggle "<label>"`: an already-on row is turned off,
+  waited for, and turned back on; a row that is off is turned on once. `--on`
+  and the default stay idempotent.
+- One label per invocation is the contract: a second label exits `2` instead of
+  silently driving only the last one.
+- `tests/test_cli.sh`: a fake `adb` and autostart screen cover both toggle
+  starts, the `--on` no-op, the second-label refusal, `--check` on/off and
+  `--off`. It runs from `tests/run.sh`, so the existing CI job needs no JDK.
+
 ## 0.2.0 — outcome reporting
 
 The library can now answer "what happened", so a consumer no longer needs its
