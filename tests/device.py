@@ -138,6 +138,9 @@ def write_setting(serial, namespace, key, value):
 
 
 def start_sample(serial):
+    # Restart, do not just bring to front: the status line is read in
+    # onResume, and the service may have been enabled since the last resume.
+    adb(serial, "shell", "am", "force-stop", SAMPLE_PACKAGE, check=False)
     adb(serial, "shell", "am", "start", "-W", "-n", SAMPLE_ACTIVITY)
     time.sleep(2)
 
@@ -271,9 +274,11 @@ def main(argv=None):
 
     say("run: %s" % out)
     try:
-        if not was_installed:
-            say("install: %s" % sample)
-            adb(serial, "install", "-r", str(sample))
+        # Always install the APK this run was given; otherwise an older
+        # sample on the phone would be tested and its missing ids would look
+        # like a selector bug.
+        say("install: %s" % sample)
+        adb(serial, "install", "-r", str(sample))
         start_sample(serial)
 
         say("record: screenstream %s" % SCREENSTREAM_VERSION)
