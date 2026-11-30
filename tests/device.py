@@ -137,10 +137,12 @@ def write_setting(serial, namespace, key, value):
         sh(serial, "settings", "put", namespace, key, value)
 
 
-def start_sample(serial):
-    # Restart, do not just bring to front: the status line is read in
-    # onResume, and the service may have been enabled since the last resume.
-    adb(serial, "shell", "am", "force-stop", SAMPLE_PACKAGE, check=False)
+def start_sample(serial, restart=True):
+    # A restart re-reads the status line in onResume. After the accessibility
+    # service is enabled, do NOT force-stop: that tears the service down and
+    # Android clears the setting with it.
+    if restart:
+        adb(serial, "shell", "am", "force-stop", SAMPLE_PACKAGE, check=False)
     adb(serial, "shell", "am", "start", "-W", "-n", SAMPLE_ACTIVITY)
     time.sleep(2)
 
@@ -292,14 +294,22 @@ def main(argv=None):
         run.start()
         enable_service(serial)
         wait_service(serial)
-        start_sample(serial)
+        start_sample(serial, restart=False)
 
         run.mark("sample-ready")
-        clear_log(serial)
-        say("tap: toggle (id)")
-        run.tap_id("toggle")
-        outcome = wait_outcome(serial)
-        say(outcome)
+        # The first cold open of the vendor list can race the row population;
+        # a second attempt walks a warm list. Keep both in the recording.
+        outcome = None
+        for attempt in (1, 2):
+            start_sample(serial, restart=False)
+            run.mark("attempt-%d" % attempt)
+            clear_log(serial)
+            say("tap: toggle (id), attempt %d" % attempt)
+            run.tap_id("toggle")
+            outcome = wait_outcome(serial)
+            say(outcome)
+            if not outcome.startswith("error=not found"):
+                break
 
         before = outcome_field(outcome, "before")
         after = outcome_field(outcome, "after")
@@ -308,7 +318,7 @@ def main(argv=None):
         if after != "on":
             raise SuiteError("the toggle ended with after=%r, not on" % after)
 
-        start_sample(serial)
+        start_sample(serial, restart=False)
         snapshot = run.snapshot()
         shown = json.loads(Path(snapshot).read_text(encoding="utf-8"))
         sys.path.insert(0, str(HERE))

@@ -193,8 +193,10 @@ bash tests/run.sh          # tag-to-version cases and a throwaway-key bundle che
 service the AAR declares, records one run with screenstream, taps the sample's `toggle` button by
 resource id, waits for `AutostartOutcome.format()` in the
 sample's `outcome` node, and reads the row's own checked states from the
-recorded `ui-*.json`. It puts the accessibility settings and the row back,
-then writes `report.json` beside the MP4.
+recorded `ui-*.json`. A cold first open of the vendor list can race the row
+population, so a `not found` outcome is retried once against the warm list;
+both attempts stay in the recording. It puts the accessibility settings and
+the row back, then writes `report.json` beside the MP4.
 
 ```sh
 # Build the sample locally, or download the build job's artifact:
